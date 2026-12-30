@@ -65,6 +65,28 @@ python run_scenario.py --column 0 -2 0.3 --wind 0.2 0 --video controller
 `--video` alone saves all three; name the kinds to pick (`--video verify controller`). `--fps 10` plays in
 real time; use a lower value to slow it down. `--name` sets the file-name prefix.
 
+### Recreating race 25
+
+`videos/controller_race25_reach_eps0.037_ego_boundary_once_epoch390.mp4` is race 25: one column, a light wind,
+and the MPPI fallback steering the drone around the column before the policy takes over. This command recreates
+that video exactly (it writes `videos/controller_race_25_eps0.037_ego_boundary_once_epoch390.mp4`):
+
+```
+python run_scenario.py --column 0.12140777 -0.8181869 0.2327925 --wind -0.068297714 0.050351083 \
+    --ego 0.05144901 -0.07429889 -3.8790529 0.7750113 0.062930256 0.006085289 --video controller --name "race 25"
+```
+
+| | Value |
+|---|---|
+| Ego start `[x, vx, y, vy, z, vz]` | `[0.05144901, -0.07429889, -3.8790529, 0.7750113, 0.062930256, 0.006085289]` |
+| Column `[cx, cy, radius]` | `[0.12140777, -0.8181869, 0.2327925]` (the other two slots are empty) |
+| Wind `[wx, wy]` | `[-0.068297714, 0.050351083]` |
+| Verifier and controller | defaults: epoch 390, `epsilon_x` 0.037, `perturb` `"ego"`, disc anchored at the global boundary, certify once |
+| Outcome | reaches the gate at step 49 (policy 21 steps, MPPI fallback 28); the policy alone reaches it at step 46 |
+
+These numbers are start 25 of `eval_utils.start_line_states(300, seed=21)`, so in Python
+`x0 = eval_utils.start_line_states(300, seed=21)[25]` gives the same start state.
+
 ### Scripting your own runs
 
 For anything the command line doesn't cover (sweeping start positions, building many scenes in a loop,

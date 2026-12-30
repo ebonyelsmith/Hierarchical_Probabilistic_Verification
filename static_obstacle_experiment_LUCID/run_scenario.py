@@ -50,7 +50,8 @@ def parse_args():
     out.add_argument("--video", nargs="*", choices=VIDEO_KINDS, metavar="KIND",
                      help=f"save videos for each start: any of {', '.join(VIDEO_KINDS)} (no value = all three)")
     out.add_argument("--fps", type=int, default=videos.FPS, help="video frame rate; 10 = real time (default: 10)")
-    out.add_argument("--name", default=None, help="prefix for video file names (default: scene name or 'start')")
+    out.add_argument("--name", default=None, help="title shown in the videos and prefix for their file names "
+                                                   "(default: the scene name, 'custom' or 'random<seed>_<i>')")
     out.add_argument("--out-dir", default=videos.VIDEO_DIR, help="folder for videos (default: videos/)")
     out.add_argument("--save", metavar="FILE.npz", help="save start states, trajectories and outcomes")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -124,10 +125,11 @@ def main():
         print()
         for i, (x0, label) in enumerate(zip(X0, labels)):
             name = tag(a.name) + (f"_{i}" if len(X0) > 1 else "") if a.name else tag(label)
+            title = a.name or label
             if "verify" in kinds:
-                videos.verification_video(sim, ver, x0, title=label, name=f"verify_{name}", fps=a.fps, video_dir=a.out_dir)
+                videos.verification_video(sim, ver, x0, title=title, name=f"verify_{name}", fps=a.fps, video_dir=a.out_dir)
             if "controller" in kinds:
-                videos.controller_video(sim, ver, a.device, x0, title=label, name=f"controller_{name}", fps=a.fps,
+                videos.controller_video(sim, ver, a.device, x0, title=title, name=f"controller_{name}", fps=a.fps,
                                         video_dir=a.out_dir)
             if "value" in kinds:
                 videos.value_video(ev, x0, name=f"value_{name}", fps=a.fps, video_dir=a.out_dir)
