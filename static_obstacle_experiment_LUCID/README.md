@@ -65,24 +65,14 @@ python run_scenario.py --column 0 -2 0.3 --wind 0.2 0 --video controller
 `--video` alone saves all three; name the kinds to pick (`--video verify controller`). `--fps 10` plays in
 real time; use a lower value to slow it down. `--name` sets the file-name prefix.
 
-### From Python
+### Scripting your own runs
 
-```python
-import torch
-import scenes, videos
-from verify.verifier import load
-from verify.controller import HierarchicalController, play, play_policy
+For anything the command line doesn't cover (sweeping start positions, building many scenes in a loop,
+analysing trajectories), start from `example.py`. It builds start states, runs both controllers, prints
+the outcomes and saves a video:
 
-device = "cuda" if torch.cuda.is_available() else "cpu"
-policy, sim, ver = load(device)                        # epoch-390 policy, simulator, verifier
-
-x0 = scenes.make_state(columns=[[-0.4, -3.0, 0.2], [0.4, -2.0, 0.2]], wind=[0.0, -0.15],
-                       ego=[0.3, 0.0, -4.0, 0.5, 0.0, 0.0])
-out = play(HierarchicalController(sim, ver, device), x0[None])   # starts are rows; stack several to run them together
-print(out["outcome"], out["modes"][0])                 # outcome, and who flew at each step
-base = play_policy(sim, x0[None])                      # the learned policy alone
-
-videos.controller_video(sim, ver, device, x0)          # also verification_video(sim, ver, x0) and value_video(...)
+```
+python example.py
 ```
 
 ## Other commands
@@ -102,6 +92,7 @@ python train.py --logdir logs/my_run    # retrain (defaults: γ 0.98, 512×4 net
 | File | Purpose |
 |---|---|
 | `run_scenario.py` | Run your own start states, print outcomes, save videos |
+| `example.py` | Starting point for scripting your own runs in Python |
 | `scenes.py` | Named example scenes and `make_state` |
 | `videos.py` | The three videos |
 | `columns_env.py` | Environment `ra_columns_wind-v0` and its dynamics |
