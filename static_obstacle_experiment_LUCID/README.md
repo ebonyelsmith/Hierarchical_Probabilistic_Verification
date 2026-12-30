@@ -1,119 +1,114 @@
-# Column + wind reach-avoid (single agent)
+# Static obstacle experiment (single agent)
 
-Single-agent experiment, separate from the multi-agent drone-racing code in `../experiment_script/`.
-Uses this repo's LCRL package and `../experiment_script/run_training_ddpg_twin.py`. Training relies on one LCRL
-change: `LCRL/policy/modelfree/BasePolicy_Time_Discounted_Reach_Avoid.py` uses the `info["terminal_value"]` this env
-reports when the drone leaves the box (other envs are unaffected).
+A drone flies from a start line to a gate while avoiding up to 3 columns in a constant wind. A learned
+reach-avoid policy flies it, a hierarchical verifier certifies its states (a global set computed on a grid,
+plus a local disc when the drone is outside that set), and an MPPI controller takes over when a state is
+not certified.
 
-### Setup
-
-From the repo root: `pip install -e .` (or `conda env create -f environment.yml`), then run scripts and notebooks from
-this folder. The epoch-390 checkpoint used for evaluation and verification is included under `logs/columns_wind_g098/`;
-the other epochs are not (too large), so the notebooks' across-checkpoint sections only see epoch 390 unless you retrain.
-Retraining with the default `--logdir` writes into that same folder; pass another `--logdir` to keep the provided checkpoint.
-
-## Summary
-
-A drone flies from the start of a track to a gate at the top, avoiding up to 3 columns, in a constant wind. A learned
-reach-avoid policy (epoch 390) flies it; a verifier certifies its states; when a state is not certified, an MPPI
-controller takes over.
-
-### State (17 numbers)
-
-| Index | Name | Meaning |
-|---|---|---|
-| 0, 1 | x, vx | sideways position and velocity (m, m/s); positive = right |
-| 2, 3 | y, vy | forward position and velocity; y runs from −4.2 (start) to 0 (top) |
-| 4, 5 | z, vz | height position and velocity |
-| 6–14 | c1x, c1y, c1r, …, c3x, c3y, c3r | columns 1–3: centre (x, y) and radius, sorted by y |
-| 15, 16 | wx, wy | wind: a constant push (m/s²) sideways and forward |
-
-Only the first 6 numbers change during a run. The columns and the wind are fixed for the run but are part of the state,
-so the policy sees them. Columns are infinitely tall, so only (x, y) matters; unused column slots are parked behind the
-start (y = −5.2), out of reach.
-
-### Wind
-
-- A constant horizontal push, drawn once per run: each part uniform in [−0.2, 0.2] m/s². It does not change during the
-  run, does not act on height, and there are no gusts.
-- The drone's own thrust is at most 0.5 m/s² per direction, so the wind can take up about 40% of it. A headwind (wy < 0)
-  slows the approach to the gate; a crosswind pushes the drone toward or away from columns.
-- The policy sees the wind, so one policy handles every wind.
-- The verifier treats the wind as known exactly. The certificate covers only the wind in the state, not a different or
-  changing wind. The wind changes which states are certified (through the simulated trajectories), but not the safety
-  margin Δ_t: that compares two trajectories under the same wind, so the wind cancels and Δ_t is the same for every wind.
-- MPPI predicts with the same exact wind.
-
-### Verification and control
-
-- Global set: a coarse grid of start positions (x, y; rest of the state fixed), each checked with a safety margin from
-  how far nearby trajectories can drift apart (estimated from sampled scenarios).
-- Local disc: only when the drone is outside the global set; a disc anchored on the global set's boundary, tested with
-  158 sampled points and shrunk until it passes.
-- Certify-once: the first certified state covers the rest of the run (deterministic dynamics, known wind and columns).
-- Controller: the policy flies when certified; otherwise MPPI steers toward the disc, else the global set, else only
-  avoids violations. On 300 start-line races (ε_x 0.037, 6-D deviation ball) it reached the gate in 98.0% vs 97.7% for
-  the policy alone: 1 race rescued, none made worse.
-
-Not covered: a time-varying or wrongly measured wind, or uncertain column positions. These would need a non-zero
-parameter tolerance.
+This folder is separate from the multi-agent drone-racing code in `../experiment_script/`.
 
 ## Setup
 
-- Ego: double integrator, dt = 0.1 s, acceleration = 0.5·u + wind, u ∈ [−1, 1]³. No gusts (`gust_gain` = 0).
-- Parameters, fixed per episode and known: up to 3 infinitely tall columns (cx, cy, radius) and a horizontal wind (wx, wy).
-- 0, 1, 2 or 3 active columns per episode with probability 0.1 / 0.3 / 0.3 / 0.3 (`count_probs`). Unused slots are parked at
-  (0, −5.2) with the smallest radius, behind the start, where the ego can never get near them. Sorting by cy puts
-  parked slots first. At deployment, `pad_columns(list_of_columns)` fills the empty slots the same way.
-- State (17): `[x, vx, y, vy, z, vz, c1x, c1y, c1r, c2x, c2y, c2r, c3x, c3y, c3r, wx, wy]`, in physical units.
-- Target: gate zone, y ≥ −0.3 and |x|, |z| ≤ 0.3.
-- Constraint: 0.1 m clearance from every column surface (measured from the drone's center), vy ≤ 1, funnel walls.
-- Resets:
-  - ego as in race v2;
-  - radius 0.05–0.30 m;
-  - 60% of columns placed between the ego and the gate;
-  - keep-out rings never overlap each other or the gate zone;
-  - wind uniform in ±0.2 m/s² per axis;
-  - columns sorted by cy (parked slots first).
+1. From the repo root: `pip install -e .` (or `conda env create -f environment.yml`).
+2. Install `ffmpeg` if you want videos.
+3. Run everything from this folder.
+
+The trained policy (epoch 390) is included under `logs/columns_wind_g098/`. Scripts use the GPU when one is
+available; add `--device cpu` to force the CPU.
+
+## Problem
+
+- **Dynamics:** 3-D double integrator, dt = 0.1 s, acceleration = 0.5·u + wind, u ∈ [−1, 1]³.
+- **State (17 numbers):** `[x, vx, y, vy, z, vz, c1x, c1y, c1r, c2x, c2y, c2r, c3x, c3y, c3r, wx, wy]`.
+  Only the first 6 change during a run. Columns and wind are fixed per episode and known exactly by the
+  policy, the verifier and MPPI.
+- **Track:** the drone starts near y = −4 and the gate is at y = 0; x runs from about −0.9 to 0.9 (m).
+- **Columns:** 0–3 per episode, infinitely tall, radius 0.05–0.30 m.
+- **Wind:** horizontal, each component in [−0.2, 0.2] m/s², no gusts.
+- **Target:** gate zone, y ≥ −0.3 and |x|, |z| ≤ 0.3.
+- **Constraints:** 0.1 m clearance from every column, vy ≤ 1, track walls. Leaving the box counts as a failure.
+
+## Running scenarios
+
+`run_scenario.py` runs the hierarchical controller and, for comparison, the learned policy alone, from the
+start states you give it. It prints the outcome of each (reach, violation or timeout) and how many steps
+the policy and the MPPI fallback each flew.
+
+```
+python run_scenario.py --list-scenes                                     # named example scenes
+python run_scenario.py --scene "gap between two" --ego -0.6 0 -4 0.5 0 0  # named scene, your ego start
+python run_scenario.py --column -0.4 -3.0 0.2 --column 0.4 -2.0 0.2 --wind 0 -0.15 --ego 0.3 0 -4 0.5 0 0
+python run_scenario.py --random 50 --seed 0 --save runs.npz              # random starts from the training distribution
+```
+
+- `--column CX CY R`: a column centre and radius in metres; repeat it for up to 3 columns.
+- `--wind WX WY`: wind in m/s² (default 0 0).
+- `--ego X VX Y VY Z VZ`: the drone's start (default `0 0 -4 0.5 0 0`: centre of the start line, 0.5 m/s forward).
+- `--save FILE.npz`: saves the start states, both controllers' trajectories, the controller used at each step, and the outcomes.
+- `--epsilon-x` (default 0.037) and `--perturb ego|xy` change the verifier; see `verify/config.py`.
+
+### Videos
+
+Add `--video` to any command above to save videos to `videos/` (change with `--out-dir`):
+
+```
+python run_scenario.py --scene "staggered columns, headwind" --ego 0.3 0 -4 0.5 0 0 --video
+python run_scenario.py --column 0 -2 0.3 --wind 0.2 0 --video controller
+```
+
+| Kind | Shows |
+|---|---|
+| `verify` | The learned policy's run, the global set and local disc at each step, and whether the drone is certified |
+| `controller` | The hierarchical controller's run, colored by who flies (policy or MPPI fallback), with MPPI's goal |
+| `value` | The learned policy's run with the learned value V over the track, and V vs the true value over time |
+
+`--video` alone saves all three; name the kinds to pick (`--video verify controller`). `--fps 10` plays in
+real time; use a lower value to slow it down. `--name` sets the file-name prefix.
+
+### From Python
+
+```python
+import torch
+import scenes, videos
+from verify.verifier import load
+from verify.controller import HierarchicalController, play, play_policy
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+policy, sim, ver = load(device)                        # epoch-390 policy, simulator, verifier
+
+x0 = scenes.make_state(columns=[[-0.4, -3.0, 0.2], [0.4, -2.0, 0.2]], wind=[0.0, -0.15],
+                       ego=[0.3, 0.0, -4.0, 0.5, 0.0, 0.0])
+out = play(HierarchicalController(sim, ver, device), x0[None])   # starts are rows; stack several to run them together
+print(out["outcome"], out["modes"][0])                 # outcome, and who flew at each step
+base = play_policy(sim, x0[None])                      # the learned policy alone
+
+videos.controller_video(sim, ver, device, x0)          # also verification_video(sim, ver, x0) and value_video(...)
+```
+
+## Other commands
+
+```
+python check_env.py                     # environment sanity checks
+python verify/check_verify.py           # verifier sanity checks
+python plot_scenes.py                   # plot of sampled scenes -> figures/sampled_scenes.png
+python train.py --logdir logs/my_run    # retrain (defaults: γ 0.98, 512×4 networks)
+```
+
+`train.py` accepts any flag of `../experiment_script/run_training_ddpg_twin.py`. Training relies on the
+`terminal_value` handling in `LCRL/policy/modelfree/BasePolicy_Time_Discounted_Reach_Avoid.py` (included in this repo).
 
 ## Files
 
-| File | What it does |
+| File | Purpose |
 |---|---|
-| `columns_env.py` | Parameters, `columns_step` (numpy or torch, single or batch), the gym env `ra_columns_wind-v0` |
-| `train.py` | Runs LCRL's `run_training_ddpg_twin.py` on this env; logs to `logs/` |
-| `check_env.py` | Sanity checks: numpy/torch match, sampling rules, wind, reward and constraint signs |
-| `plot_scenes.py` | Draws sampled resets to `figures/sampled_scenes.png` |
-| `eval_utils.py` | Checkpoint loading, batched rollouts, exact value along a rollout, value slices, test sets, drawing |
-| `eval_columns_wind.ipynb` | Checkpoint evaluation: summary table, trajectories, reachable sets, effect of wind / columns / speed, V vs rollout disagreements, all checkpoints, trajectory video |
-| `verify/` | Hierarchical verification, ported from `intent_race_handoff/intent_ra/verification.py`: `config.py` (settings, epoch 390), `sim.py` (batched rollouts, open-loop replay), `margins.py` (`ra_value`, Δ_t per scene, margins, Lipschitz check), `verifier.py` (global set, local disc, `certify`), `check_verify.py` (sanity checks) |
-| `verify/controller.py`, `verify/mppi.py` | Hierarchical controller with MPPI fallback, ported from `intent_race_handoff/intent_ra/controller.py` and `mppi.py`; `play` runs many races at once |
-| `verify_columns_wind.ipynb` | Verification results: Lipschitz check, Δ_t and margins, global sets, local discs with fresh-start checks, certification along trajectories, timing, grid size and disc anchor comparisons, hierarchical controller, videos |
+| `run_scenario.py` | Run your own start states, print outcomes, save videos |
+| `scenes.py` | Named example scenes and `make_state` |
+| `videos.py` | The three videos |
+| `columns_env.py` | Environment `ra_columns_wind-v0` and its dynamics |
+| `verify/` | Verifier (`verifier.py`), safety margins (`margins.py`), MPPI fallback (`mppi.py`, `controller.py`), settings (`config.py`) |
+| `eval_utils.py` | Loading the policy, batched rollouts, drawing helpers |
+| `train.py` | Training wrapper |
 
-## Train
+## Not covered
 
-```
-python train.py --epoch 10 --total-episodes 40
-```
-
-Defaults: γ 0.98, 512×4 networks, policy noise 0. Any flag of `run_training_ddpg_twin.py` can be passed.
-
-## Verify
-
-```
-python verify/check_verify.py
-```
-
-Same algorithm as the intent controller, with the column and wind parameters known exactly. Leaving the state box counts
-as a violation (`BOX_IN_CONSTRAINT`). The local disc is anchored to the global boundary (`LOCAL_SEED`: the nearest boundary cell ahead of the ego, or nearest in any direction); the ego is certified
-in the global set or inside a passing disc; the disc is computed only when the ego is outside the global set.
-`Verifier.certify_along(states, rng, once=True)` certifies a run until its first certified state and keeps that certificate
-(`CERTIFY_ONCE`): with deterministic dynamics and known parameters it covers the rest of the run.
-`verify/controller.py` (`HierarchicalController`, `play`, `play_policy`) and `verify/mppi.py` port the intent controller:
-the policy flies when the ego is certified; otherwise MPPI (horizon 20, 512 samples, violating samples rejected,
-warm-started from the policy) steers toward the disc, else the global set, else only avoids violations. Notebook Section 11
-compares it with the policy alone and renders a race video; Section 12 saves a batch of videos (trajectory only). Δ_t uses open-loop replay; with these linear dynamics it is the same in every scene.
-`PERTURB_DIMS` picks the deviation ball: `"ego"` (all 6 ego states, as the intent code; default) or `"xy"` (only the grid's
-x and y, which keeps Δ_t = ε_x and allows a coarser grid). In the notebook, set `EPSILON_X` and `PERTURB` in Section 1;
-Section 8 compares the grid sizes in `GRID_SIZES` for both balls, Section 9 the disc anchors, and Section 10 saves a
-verification video to `videos/` (the learned-V trajectory video is in `eval_columns_wind.ipynb`, Section 8).
+Time-varying or wrongly measured wind, and uncertain column positions.

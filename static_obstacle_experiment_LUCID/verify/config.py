@@ -5,7 +5,7 @@ GAMMA = 0.98
 NET = [512, 512, 512, 512]
 
 HORIZON = 60
-EPSILON_X = 0.067           # grid spacing of the global set and radius of the deviation ball (m); intent paper: 0.0185
+EPSILON_X = 0.037           # grid spacing of the global set and radius of the deviation ball (m); intent paper: 0.0185
 EPS, DELTA = 0.1, 1e-3
 N_SCEN = int((2 / EPS) * (np.log(1 / DELTA) + 1))      # 158 deviation scenarios per scene
 N_LOCAL = N_SCEN                                        # 158 disc points per round
