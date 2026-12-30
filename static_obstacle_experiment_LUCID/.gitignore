@@ -1,0 +1,7 @@
+# Training logs are ~1 GB: keep only the epoch-390 checkpoint used by evaluation/verification.
+logs/**
+!logs/**/
+!logs/**/epoch_id_390/
+!logs/**/epoch_id_390/policy.pth
+.ipynb_checkpoints/
+__pycache__/

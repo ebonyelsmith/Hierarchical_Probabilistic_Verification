@@ -361,6 +361,14 @@ class BasePolicy_Time_Discounted_Reach_Avoid(ABC, nn.Module):
             #simplified_index = np.arange(0,len(terminal),1)
         target_q = to_numpy(target_q_torch.reshape(bsz, -1))
         target_q = target_q * BasePolicy_Time_Discounted_Reach_Avoid.value_mask(buffer, terminal).reshape(-1, 1)
+        # An env may report info["terminal_value"]: the value of the state reached when the episode
+        # truly ends (e.g. a drone left the domain, so the race is lost). It replaces the masked 0
+        # above, which would otherwise put such failures exactly on the V = 0 boundary.
+        # Envs that don't report it (e.g. ra_droneracing_Game-v6) are unaffected.
+        if hasattr(buffer, 'info') and 'terminal_value' in buffer.info:
+            ended = buffer.terminated[terminal] & ~buffer.truncated[terminal]
+            target_q = np.where(ended.reshape(-1, 1),
+                                buffer.info.terminal_value[terminal].reshape(-1, 1), target_q)
         end_flag = buffer.done.copy()
         end_flag[buffer.unfinished_index()] = True
         target_q = _nstep_return_reach_avoid_Bellman_equation(const, end_flag, rew, target_q, indices, gamma)
